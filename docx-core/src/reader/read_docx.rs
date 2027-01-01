@@ -101,22 +101,20 @@ pub fn read_docx_with_options(buf: &[u8], options: ReadDocxOptions) -> Result<Do
     let cur = Cursor::new(buf);
     let mut archive = zip::ZipArchive::new(cur)?;
     super::read_zip::validate_ascii_part_names(buf, &mut archive)?;
-    // First, the content type for relationship parts and the Main Document part
-    // (the only required part) must be defined (physically located at /[Content_Types].xml in the package)
+    // Read the package content types before resolving the main document.
     let _content_types = {
         let data = read_zip(&mut archive, "[Content_Types].xml")?;
         ContentTypes::from_xml(&data[..])?
     };
 
-    // Next, the single required relationship (the package-level relationship to the Main Document part)
-    //  must be defined (physically located at /_rels/.rels in the package)
+    // Package relationships are relative to the package root.
     let rels = {
         let data = read_zip(&mut archive, "_rels/.rels")?;
         Rels::from_xml(&data[..])?
     };
 
-    // Finally, the minimum content for the Main Document part must be defined
-    // (physically located at /document.xml in the package):
+    // Follow the main document relationship. If it is absent, try the
+    // conventional word/document.xml path.
     let main_rel = rels
         .find_target(DOC_RELATIONSHIP_TYPE)
         .ok_or(ReaderError::DocumentNotFoundError);
