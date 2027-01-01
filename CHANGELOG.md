@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## office2pdf-docx-rs (Unreleased)
 
+- Handle ZIP read failures without panicking. A failed checksum on the main
+  document returns an error. Unreadable custom properties are skipped.
 - Stop reading truncated document parts when XML ends before the expected closing tag.
   Adapted from [docx-rs #957](https://github.com/bokuweb/docx-rs/pull/957).
 - Read underline, highlight, vertical alignment and font size by `w:val` in run

@@ -2,7 +2,48 @@ use insta::assert_debug_snapshot;
 
 use docx_rs::*;
 use std::fs::*;
-use std::io::{Read, Write};
+use std::io::{Cursor, Read, Write};
+
+fn package_with_custom_property() -> Vec<u8> {
+    let mut package = Cursor::new(Vec::new());
+    Docx::new()
+        .custom_property("Weather", "Sunny")
+        .add_paragraph(Paragraph::new().add_run(Run::new().add_text("Blue sky")))
+        .build()
+        .pack(&mut package)
+        .unwrap();
+    package.into_inner()
+}
+
+fn damage_part(bytes: &mut [u8], text: &[u8]) {
+    // The packer stores XML uncompressed. A single changed letter leaves
+    // the XML valid but makes the entry fail its checksum at end of input.
+    let offset = bytes.windows(text.len()).position(|w| w == text).unwrap();
+    bytes[offset].make_ascii_lowercase();
+}
+
+#[test]
+fn a_damaged_document_part_returns_a_zip_read_error() {
+    let mut bytes = package_with_custom_property();
+    assert!(read_docx(&bytes).is_ok());
+    damage_part(&mut bytes, b"Blue sky");
+    assert!(matches!(
+        read_docx(&bytes),
+        Err(ReaderError::ZipError(zip::result::ZipError::Io(error)))
+            if error.kind() == std::io::ErrorKind::InvalidData
+    ));
+}
+
+#[test]
+fn a_damaged_optional_part_does_not_discard_the_document() {
+    let mut bytes = package_with_custom_property();
+    let intact = read_docx(&bytes).unwrap();
+    assert_eq!(intact.doc_props.custom.properties["Weather"], "Sunny");
+    damage_part(&mut bytes, b"Sunny");
+    let recovered = read_docx(&bytes).unwrap();
+    assert!(recovered.doc_props.custom.properties.is_empty());
+    assert_eq!(recovered.document, intact.document);
+}
 
 #[test]
 pub fn read_hello() {
