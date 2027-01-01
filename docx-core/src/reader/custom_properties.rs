@@ -37,6 +37,9 @@ impl FromXML for CustomProps {
                                             break;
                                         }
                                     }
+                                    Err(_) | Ok(XmlEvent::EndDocument) => {
+                                        return Err(ReaderError::XMLReadError)
+                                    }
                                     _ => {}
                                 }
                             }

@@ -54,6 +54,9 @@ impl FromXML for Numberings {
                                             break;
                                         }
                                     }
+                                    Err(_) | Ok(XmlEvent::EndDocument) => {
+                                        return Err(ReaderError::XMLReadError)
+                                    }
                                     _ => {}
                                 }
                             }
@@ -99,6 +102,9 @@ impl FromXML for Numberings {
                                                 nums.add_numbering(num.overrides(level_overrides));
                                             break;
                                         }
+                                    }
+                                    Err(_) | Ok(XmlEvent::EndDocument) => {
+                                        return Err(ReaderError::XMLReadError)
                                     }
                                     _ => {}
                                 }
