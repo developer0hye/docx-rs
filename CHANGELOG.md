@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Stop reading truncated document parts when XML ends before the expected closing tag.
   Adapted from [docx-rs #957](https://github.com/bokuweb/docx-rs/pull/957).
+- Read underline, highlight, vertical alignment and font size by `w:val` in run
+  properties. Skip missing values and keep the underline style when its color
+  comes first ([docx-rs #972](https://github.com/bokuweb/docx-rs/issues/972)).
 
 ## @0.4.22 (21. Jul, 2026)
 

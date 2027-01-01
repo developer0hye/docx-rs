@@ -107,7 +107,11 @@ impl ElementReader for RunProperty {
                                 rp = rp.ptab(v)
                             }
                         }
-                        XMLElement::Highlight => rp = rp.highlight(attributes[0].value.clone()),
+                        XMLElement::Highlight => {
+                            if let Some(value) = read_val(&attributes) {
+                                rp = rp.highlight(value);
+                            }
+                        }
                         XMLElement::Strike => {
                             if !read_bool(&attributes) {
                                 rp.strike = Some(Strike::new().disable());
@@ -123,14 +127,18 @@ impl ElementReader for RunProperty {
                             rp = rp.dstrike();
                         }
                         XMLElement::VertAlign => {
-                            if let Ok(v) = VertAlignType::from_str(&attributes[0].value) {
+                            if let Some(v) = read_val(&attributes)
+                                .and_then(|value| VertAlignType::from_str(&value).ok())
+                            {
                                 rp = rp.vert_align(v)
                             }
                         }
                         XMLElement::Color => rp = read_color(rp, &attributes),
                         XMLElement::Size => {
                             // Tolerate unit suffixes like "20pt" in Strict OOXML.
-                            let v = &attributes[0].value;
+                            let Some(v) = read_val(&attributes) else {
+                                continue;
+                            };
                             let stripped = v.replace("pt", "");
                             if let Ok(s) = f64::from_str(&stripped) {
                                 rp = rp.size(s as usize);
@@ -157,7 +165,11 @@ impl ElementReader for RunProperty {
                                 rp = rp.fonts(f);
                             }
                         }
-                        XMLElement::Underline => rp = rp.underline(attributes[0].value.clone()),
+                        XMLElement::Underline => {
+                            if let Some(value) = read_val(&attributes) {
+                                rp = rp.underline(value);
+                            }
+                        }
                         XMLElement::Italic => {
                             if !read_bool(&attributes) {
                                 rp = rp.disable_italic();
@@ -207,5 +219,66 @@ impl ElementReader for RunProperty {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read_properties(children: &str) -> RunProperty {
+        let xml = format!(
+            r#"<w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">{children}</w:rPr>"#
+        );
+        RunProperty::read(&mut EventReader::new(xml.as_bytes()), &[]).unwrap()
+    }
+
+    #[test]
+    fn run_values_ignore_absent_attributes_and_keep_adjacent_properties() {
+        for element in [
+            "<w:u/>",
+            r#"<w:u w:color="FF0000"/>"#,
+            "<w:highlight/>",
+            "<w:vertAlign/>",
+            "<w:sz/>",
+        ] {
+            let properties = read_properties(&format!("<w:b/>{element}<w:i/>"));
+            assert_eq!(properties, RunProperty::new().bold().italic(), "{element}");
+        }
+    }
+
+    #[test]
+    fn run_values_find_underline_style_in_either_attribute_order() {
+        for style in ["double", "single", "none"] {
+            for attributes in [
+                format!(r#"w:color="FF0000" w:val="{style}""#),
+                format!(r#"w:val="{style}" w:color="FF0000""#),
+            ] {
+                let properties = read_properties(&format!("<w:u {attributes}/>"));
+                assert_eq!(properties, RunProperty::new().underline(style));
+            }
+        }
+    }
+
+    #[test]
+    fn run_values_read_highlight_alignment_and_size_by_name() {
+        let properties = read_properties(
+            r#"<w:highlight w:unused="x" w:val="yellow"/>
+               <w:vertAlign w:unused="x" w:val="superscript"/>
+               <w:sz w:unused="x" w:val="26"/>"#,
+        );
+        assert_eq!(
+            properties,
+            RunProperty::new()
+                .highlight("yellow")
+                .vert_align(VertAlignType::SuperScript)
+                .size(26)
+        );
+    }
+
+    #[test]
+    fn run_values_keep_the_strict_size_suffix_after_another_attribute() {
+        let properties = read_properties(r#"<w:sz w:other="4" w:val="20pt"/>"#);
+        assert_eq!(properties, RunProperty::new().size(20));
     }
 }
