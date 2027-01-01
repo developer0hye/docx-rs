@@ -83,7 +83,10 @@ impl<R: Read> EventReader<R> {
     }
 
     pub fn next_event(&mut self) -> Result<XmlEvent, quick_xml::Error> {
-        self.read_next()
+        // Nested readers waiting for a closing tag must stop after the first
+        // EndDocument, including one queued by text lookahead.
+        self.next()
+            .unwrap_or_else(|| Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into()))
     }
 
     fn read_next(&mut self) -> Result<XmlEvent, quick_xml::Error> {
@@ -124,10 +127,7 @@ impl<R: Read> EventReader<R> {
                     let decoded = self.reader.decoder().decode(text.as_ref())?.into_owned();
                     return Ok(XmlEvent::Characters(decoded));
                 }
-                Event::Eof => {
-                    self.finished = true;
-                    return Ok(XmlEvent::EndDocument);
-                }
+                Event::Eof => return Ok(XmlEvent::EndDocument),
                 Event::Decl(_) | Event::PI(_) | Event::Comment(_) | Event::DocType(_) => {
                     // Skip non-structural events
                 }
@@ -415,5 +415,26 @@ mod tests {
             XmlEvent::EndElement { name } if name.local_name == "t"
         ));
         assert_eq!(reader.next_event().unwrap(), XmlEvent::EndDocument);
+    }
+
+    #[test]
+    fn eof_is_emitted_once_with_and_without_text_lookahead() {
+        for xml in ["<p>", "<p>tail", "<p/>\n", "<p>A &amp; B</p>"] {
+            let mut reader = EventReader::new(xml.as_bytes());
+            let events: Vec<_> = reader.by_ref().take(8).collect::<Result<_, _>>().unwrap();
+            assert_eq!(events.last(), Some(&XmlEvent::EndDocument));
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|e| **e == XmlEvent::EndDocument)
+                    .count(),
+                1
+            );
+            assert!(reader.next().is_none());
+            assert!(matches!(
+                reader.next_event(),
+                Err(quick_xml::Error::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof
+            ));
+        }
     }
 }
